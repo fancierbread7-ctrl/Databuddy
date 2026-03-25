@@ -2,6 +2,12 @@
 
 import { GATED_FEATURES } from "@databuddy/shared/types/features";
 import { FlagIcon } from "@phosphor-icons/react/dist/ssr/Flag";
+import {
+	CaretDownIcon,
+	CaretRightIcon,
+	FolderIcon,
+	FolderOpenIcon,
+} from "@phosphor-icons/react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAtom } from "jotai";
 import { useParams } from "next/navigation";
@@ -11,10 +17,132 @@ import { ErrorBoundary } from "@/components/error-boundary";
 import { FeatureGate } from "@/components/feature-gate";
 import { DeleteDialog } from "@/components/ui/delete-dialog";
 import { orpc } from "@/lib/orpc";
+import { cn } from "@/lib/utils";
 import { isFlagSheetOpenAtom } from "@/stores/jotai/flagsAtoms";
 import { FlagSheet } from "./_components/flag-sheet";
 import { FlagsList, FlagsListSkeleton } from "./_components/flags-list";
 import type { Flag, TargetGroup } from "./_components/types";
+
+interface FolderGroup {
+	name: string;
+	path: string;
+	flags: Flag[];
+	subfolders: Map<string, FolderGroup>;
+}
+
+function buildFolderTree(flags: Flag[]): {
+	rootFlags: Flag[];
+	folders: Map<string, FolderGroup>;
+} {
+	const rootFlags: Flag[] = [];
+	const folders = new Map<string, FolderGroup>();
+
+	for (const flag of flags) {
+		if (!flag.folder) {
+			rootFlags.push(flag);
+			continue;
+		}
+
+		const parts = flag.folder.split("/").filter(Boolean);
+		let currentLevel = folders;
+		let currentPath = "";
+
+		for (let i = 0; i < parts.length; i++) {
+			const part = parts[i];
+			currentPath = currentPath ? `${currentPath}/${part}` : part;
+
+			if (!currentLevel.has(part)) {
+				currentLevel.set(part, {
+					name: part,
+					path: currentPath,
+					flags: [],
+					subfolders: new Map(),
+				});
+			}
+
+			const folder = currentLevel.get(part)!;
+			if (i === parts.length - 1) {
+				folder.flags.push(flag);
+			} else {
+				currentLevel = folder.subfolders;
+			}
+		}
+	}
+
+	return { rootFlags, folders };
+}
+
+function FolderSection({
+	folder,
+	groups,
+	onEdit,
+	onDelete,
+	depth = 0,
+}: {
+	folder: FolderGroup;
+	groups: Map<string, TargetGroup[]>;
+	onEdit: (flag: Flag) => void;
+	onDelete: (flagId: string) => void;
+	depth?: number;
+}) {
+	const [isExpanded, setIsExpanded] = useState(true);
+	const totalFlags =
+		folder.flags.length +
+		Array.from(folder.subfolders.values()).reduce(
+			(sum, sf) => sum + sf.flags.length,
+			0
+		);
+
+	return (
+		<div className={cn(depth > 0 && "ml-4")}>
+			<button
+				className="flex w-full items-center gap-2 px-4 py-2 text-left transition-colors hover:bg-accent/50"
+				onClick={() => setIsExpanded(!isExpanded)}
+				type="button"
+			>
+				{isExpanded ? (
+					<CaretDownIcon className="size-4 text-muted-foreground" />
+				) : (
+					<CaretRightIcon className="size-4 text-muted-foreground" />
+				)}
+				{isExpanded ? (
+					<FolderOpenIcon
+						className="size-4 text-amber-500"
+						weight="duotone"
+					/>
+				) : (
+					<FolderIcon className="size-4 text-amber-500" weight="duotone" />
+				)}
+				<span className="font-medium text-sm">{folder.name}</span>
+				<span className="text-muted-foreground text-xs">
+					({totalFlags} {totalFlags === 1 ? "flag" : "flags"})
+				</span>
+			</button>
+			{isExpanded && (
+				<div className="border-l border-border/50 ml-6">
+					{Array.from(folder.subfolders.values()).map((subfolder) => (
+						<FolderSection
+							depth={depth + 1}
+							folder={subfolder}
+							groups={groups}
+							key={subfolder.path}
+							onDelete={onDelete}
+							onEdit={onEdit}
+						/>
+					))}
+					{folder.flags.length > 0 && (
+						<FlagsList
+							flags={folder.flags}
+							groups={groups}
+							onDelete={onDelete}
+							onEdit={onEdit}
+						/>
+					)}
+				</div>
+			)}
+		</div>
+	);
+}
 
 export default function FlagsPage() {
 	const { id } = useParams();
@@ -33,6 +161,13 @@ export default function FlagsPage() {
 		[flags]
 	);
 
+	const { rootFlags, folders } = useMemo(
+		() => buildFolderTree(activeFlags as Flag[]),
+		[activeFlags]
+	);
+
+	const hasFolders = folders.size > 0;
+
 	const groupsMap = useMemo(() => {
 		const map = new Map<string, TargetGroup[]>();
 		for (const flag of activeFlags) {
@@ -41,9 +176,9 @@ export default function FlagsPage() {
 				flag.targetGroups.length > 0 &&
 				typeof flag.targetGroups[0] === "object"
 			) {
-				map.set(flag.id, flag.targetGroups as TargetGroup[]);
+				map.set(flag.id as string, flag.targetGroups as TargetGroup[]);
 			} else {
-				map.set(flag.id, []);
+				map.set(flag.id as string, []);
 			}
 		}
 		return map;
@@ -106,6 +241,33 @@ export default function FlagsPage() {
 									title="No feature flags yet"
 									variant="minimal"
 								/>
+							</div>
+						) : hasFolders ? (
+							<div>
+								{Array.from(folders.values()).map((folder) => (
+									<FolderSection
+										folder={folder}
+										groups={groupsMap}
+										key={folder.path}
+										onDelete={handleDeleteFlagRequest}
+										onEdit={handleEditFlag}
+									/>
+								))}
+								{rootFlags.length > 0 && (
+									<div>
+										<div className="flex items-center gap-2 px-4 py-2">
+											<span className="font-medium text-muted-foreground text-xs uppercase tracking-wider">
+												Uncategorized
+											</span>
+										</div>
+										<FlagsList
+											flags={rootFlags}
+											groups={groupsMap}
+											onDelete={handleDeleteFlagRequest}
+											onEdit={handleEditFlag}
+										/>
+									</div>
+								)}
 							</div>
 						) : (
 							<FlagsList

@@ -245,6 +245,7 @@ export function FlagSheet({
 				variants: [],
 				dependencies: [],
 				environment: undefined,
+				folder: null,
 				targetGroupIds: [],
 			},
 			schedule: undefined,
@@ -287,6 +288,7 @@ export function FlagSheet({
 					variants: flag.variants ?? [],
 					dependencies: flag.dependencies ?? [],
 					environment: flag.environment || undefined,
+					folder: flag.folder || null,
 					targetGroupIds: extractTargetGroupIds(),
 				},
 				schedule: undefined,
@@ -394,6 +396,7 @@ export function FlagSheet({
 					variants: data.variants || [],
 					dependencies: data.dependencies || [],
 					environment: data.environment?.trim() || undefined,
+					folder: data.folder?.trim() || null,
 					defaultValue: data.defaultValue,
 					rolloutPercentage: data.rolloutPercentage ?? 0,
 					rolloutBy: data.rolloutBy || undefined,
@@ -412,6 +415,7 @@ export function FlagSheet({
 					variants: data.variants || [],
 					dependencies: data.dependencies || [],
 					environment: data.environment?.trim() || undefined,
+					folder: data.folder?.trim() || null,
 					defaultValue: data.defaultValue,
 					rolloutPercentage: data.rolloutPercentage ?? 0,
 					rolloutBy: data.rolloutBy || undefined,
@@ -546,13 +550,35 @@ export function FlagSheet({
 											<FormMessage />
 										</FormItem>
 									)}
-								/>
-							</div>
+							/>
+						</div>
 
-							{/* Separator */}
-							<div className="h-px bg-border" />
+						{/* Folder */}
+						<FormField
+							control={form.control}
+							name="flag.folder"
+							render={({ field }) => (
+								<FormItem>
+									<FormLabel className="text-muted-foreground">
+										Folder (optional)
+									</FormLabel>
+									<FormControl>
+										<Input
+											placeholder="e.g. payments/checkout"
+											{...field}
+											value={field.value ?? ""}
+											onChange={(e) => field.onChange(e.target.value || null)}
+										/>
+									</FormControl>
+									<FormMessage />
+								</FormItem>
+							)}
+						/>
 
-							{/* Type & Value */}
+						{/* Separator */}
+						<div className="h-px bg-border" />
+
+						{/* Type & Value */}
 							<div className="space-y-4">
 								<div className="space-y-2">
 									<div className="space-y-0.5">

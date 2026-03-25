@@ -67,6 +67,7 @@ const listFlagsSchema = z
 		websiteId: z.string().optional(),
 		organizationId: z.string().optional(),
 		status: z.enum(["active", "inactive", "archived"]).optional(),
+		folder: z.string().nullable().optional(),
 	})
 	.refine((data) => data.websiteId || data.organizationId, {
 		message: "Either websiteId or organizationId must be provided",
@@ -124,6 +125,7 @@ const updateFlagSchema = z
 		variants: z.array(variantSchema).optional(),
 		dependencies: z.array(z.string()).optional(),
 		environment: z.string().optional(),
+		folder: z.string().max(200).nullable().optional(),
 		targetGroupIds: z.array(z.string()).optional(),
 	})
 	.superRefine((data, ctx) => {
@@ -254,7 +256,7 @@ export const flagsRouter = {
 		.output(z.array(flagOutputSchema))
 		.handler(({ context, input }) => {
 			const scope = getScope(input.websiteId, input.organizationId);
-			const cacheKey = `list:${scope}:${input.status || "all"}`;
+			const cacheKey = `list:${scope}:${input.status || "all"}:${input.folder ?? "all"}`;
 
 			return flagsCache.withCache({
 				key: cacheKey,
@@ -274,9 +276,17 @@ export const flagsRouter = {
 						getScopeCondition(input.websiteId, input.organizationId),
 					];
 
-					if (input.status) {
-						conditions.push(eq(flags.status, input.status));
-					}
+						if (input.status) {
+							conditions.push(eq(flags.status, input.status));
+						}
+
+						if (input.folder !== undefined) {
+							if (input.folder === null) {
+								conditions.push(isNull(flags.folder));
+							} else {
+								conditions.push(eq(flags.folder, input.folder));
+							}
+						}
 
 					const flagsList = await context.db.query.flags.findMany({
 						where: and(...conditions),
